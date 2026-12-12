@@ -12,4 +12,5 @@ public interface CardService {
 
   List<CardDto> addCards(String userId, UserCards userCards);
   Card getUserCard(String userId, UUID cardId);
+    void deleteCard(String userId, UUID cardId);
 }

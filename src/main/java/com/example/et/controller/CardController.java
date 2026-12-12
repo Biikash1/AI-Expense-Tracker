@@ -11,6 +11,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 
 @RestController
@@ -28,4 +29,10 @@ public class CardController {
   public ResponseEntity<List<CardDto>> addCards(@AuthenticationPrincipal String userId, @RequestBody UserCards userCards) {
     return ResponseEntity.ok(cardService.addCards(userId, userCards));
   }
+
+    @DeleteMapping("/{cardId}")
+    public ResponseEntity<Void> deleteCard(@AuthenticationPrincipal String userId, @PathVariable UUID cardId) {
+        cardService.deleteCard(userId, cardId);
+        return ResponseEntity.noContent().build();
+    }
 }

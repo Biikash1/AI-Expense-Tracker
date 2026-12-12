@@ -28,43 +28,43 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class AiServiceImpl implements AiService {
-  private final AiParseTaskService aiParseTaskService;
-  private final ChatClient chatClient;
-  private final PaymentModeRepo paymentModeRepo;
-  private final AppUserConfigRepo appUserConfigRepo;
-  private final SysCategoryRepo sysCategoryRepo;
-  private final AccountService accountService;
-  private final TransactionService transactionService;
-  private final AiInsightRepo aiInsightRepo;
+    private final AiParseTaskService aiParseTaskService;
+    private final ChatClient chatClient;
+    private final PaymentModeRepo paymentModeRepo;
+    private final AppUserConfigRepo appUserConfigRepo;
+    private final SysCategoryRepo sysCategoryRepo;
+    private final AccountService accountService;
+    private final TransactionService transactionService;
+    private final AiInsightRepo aiInsightRepo;
 
-  public record ParsedTransaction(
-      Float amount,
-      Transaction.TransactionType type,
-      String description,
-      LocalDate transactionDate,
-      String category,
-      String paymentMode
-  ) {
-  }
+    public record ParsedTransaction(
+            Float amount,
+            Transaction.TransactionType type,
+            String description,
+            LocalDate transactionDate,
+            String category,
+            String paymentMode
+    ) {
+    }
 
-  @Override
-  public AiTaskDto save(String userId, AiInputDto requestBody) {
+    @Override
+    public AiTaskDto save(String userId, AiInputDto requestBody) {
 
-    final var task = AiParsingTask.builder()
-        .appUser(AppUser.ofId(userId))
-        .rawInput(requestBody.rawText())
-        .status(AiParsingTask.Status.PENDING)
-        .build();
+        final var task = AiParsingTask.builder()
+                .appUser(AppUser.ofId(userId))
+                .rawInput(requestBody.rawText())
+                .status(AiParsingTask.Status.PENDING)
+                .build();
 
-    final var saved = aiParseTaskService.save(task);
-    return new AiTaskDto(saved.getId().toString(), "Task created successfully");
-  }
+        final var saved = aiParseTaskService.save(task);
+        return new AiTaskDto(saved.getId().toString(), "Task created successfully");
+    }
 
-  @Override
-  public void parse(AiParsingTask task) {
-    log.info("Parsing task started");
-    try {
-      final var systemPrompt = """
+    @Override
+    public void parse(AiParsingTask task) {
+        log.info("Parsing task started");
+        try {
+            final var systemPrompt = """
           You are a financial transaction parser. Extract transaction details from user natural language input.
           Infer type as EXPENSE or INCOME.
           Extract payment mode if mentioned (e.g. UPI, CASH, CREDIT_CARD, DEBIT_CARD, NET_BANKING).
@@ -72,264 +72,268 @@ public class AiServiceImpl implements AiService {
           Today's date is %s.
           """.formatted(LocalDate.now());
 
-      final var parsed = chatClient.prompt()
-          .system(systemPrompt)
-          .user(task.getRawInput())
-          .call()
-          .entity(ParsedTransaction.class);
+            final var parsed = chatClient.prompt()
+                    .system(systemPrompt)
+                    .user(task.getRawInput())
+                    .call()
+                    .entity(ParsedTransaction.class);
 
-      if (parsed == null || parsed.amount() == null) {
-        task.setStatus(AiParsingTask.Status.FAILED);
-        task.setErrorMessage("Could not parse transaction details from input");
-        aiParseTaskService.save(task);
-        return;
-      }
+            if (parsed == null || parsed.amount() == null) {
+                task.setStatus(AiParsingTask.Status.FAILED);
+                task.setErrorMessage("Could not parse transaction details from input");
+                aiParseTaskService.save(task);
+                return;
+            }
 
-      final var paymentMode = resolvePaymentMode(task.getAppUser(), parsed.paymentMode());
-      final var category = resolveCategory(parsed.category());
-      final var account = resolveAccount(task.getAppUser(), paymentMode);
+            final var paymentMode = resolvePaymentMode(task.getAppUser(), parsed.paymentMode());
+            final var category = resolveCategory(parsed.category());
+            final var account = resolveAccount(task.getAppUser(), paymentMode);
 
-      final var txnDate = Optional.of(parsed)
-          .map(ParsedTransaction::transactionDate)
-          .orElseGet(LocalDate::now);
+            final var txnDate = Optional.of(parsed)
+                    .map(ParsedTransaction::transactionDate)
+                    .orElseGet(LocalDate::now);
 
-      final var userId = Optional.of(task)
-          .map(AiParsingTask::getAppUser)
-          .map(AppUser::getId)
-          .map(String::valueOf)
-          .orElse(null);
+            final var userId = Optional.of(task)
+                    .map(AiParsingTask::getAppUser)
+                    .map(AppUser::getId)
+                    .map(String::valueOf)
+                    .orElse(null);
 
-      final var accountId = Optional.ofNullable(account)
-          .map(Account::getId)
-          .orElse(null);
+            final var accountId = Optional.ofNullable(account)
+                    .map(Account::getId)
+                    .orElse(null);
 
-      final var paymentModeId = Optional.ofNullable(paymentMode)
-          .map(PaymentMode::getId)
-          .orElse(null);
+            final var paymentModeId = Optional.ofNullable(paymentMode)
+                    .map(PaymentMode::getId)
+                    .orElse(null);
 
-      final var categoryId = Optional.ofNullable(category)
-          .map(SystemCategory::getId)
-          .orElse(null);
+            final var categoryId = Optional.ofNullable(category)
+                    .map(SystemCategory::getId)
+                    .orElse(null);
 
-      final var txnType = Optional.of(parsed)
-          .map(ParsedTransaction::type)
-          .orElse(Transaction.TransactionType.EXPENSE);
+            final var txnType = Optional.of(parsed)
+                    .map(ParsedTransaction::type)
+                    .orElse(Transaction.TransactionType.EXPENSE);
 
-      final var description = Optional.of(parsed)
-          .map(ParsedTransaction::description)
-          .orElse("");
+            final var description = Optional.of(parsed)
+                    .map(ParsedTransaction::description)
+                    .orElse("");
 
-      final var amount = Optional.of(parsed)
-          .map(ParsedTransaction::amount)
-          .orElse(null);
+            final var amount = Optional.of(parsed)
+                    .map(ParsedTransaction::amount)
+                    .orElse(null);
 
-      if (userId == null || accountId == null || paymentModeId == null || categoryId == null) {
-        throw new IllegalArgumentException("Required transaction details (user, account, payment mode, or category) cannot be null.");
-      }
+            if (userId == null || accountId == null || paymentModeId == null
+                    || (txnType == Transaction.TransactionType.EXPENSE && categoryId == null)) {
+                throw new IllegalArgumentException("Required transaction details cannot be null.");
+            }
 
-      final var requestDto = new TransactionRequestDto(
-          null,
-          txnType,
-          amount,
-          txnDate,
-          description,
-          accountId,
-          null,
-          null,
-          paymentModeId,
-          categoryId,
-          null
-      );
+            final var requestDto = new TransactionRequestDto(
+                    null,
+                    txnType,
+                    amount,
+                    txnDate,
+                    description,
+                    accountId,
+                    null,
+                    null,
+                    paymentModeId,
+                    categoryId,
+                    null
+            );
 
-      transactionService.createTransaction(userId, requestDto);
+            transactionService.createTransaction(userId, requestDto);
 
-      task.setContent(parsed.toString());
-      task.setStatus(AiParsingTask.Status.COMPLETED);
-      aiParseTaskService.save(task);
+            task.setContent(parsed.toString());
+            task.setStatus(AiParsingTask.Status.COMPLETED);
+            aiParseTaskService.save(task);
 
-      log.info("Parsing task ended");
-    } catch (Exception e) {
-      log.info("Parsing task failed");
-      task.setStatus(AiParsingTask.Status.FAILED);
-      task.setErrorMessage(e.getMessage());
-      aiParseTaskService.save(task);
-    }
-  }
-
-  @Override
-  public AiInsightDto getLatestInsight(String userId) {
-    return aiInsightRepo.findFirstByAppUserIdOrderByCreatedAtDesc(UUID.fromString(userId))
-        .map(this::toDto)
-        .orElse(null);
-  }
-
-  @Override
-  public AiInsightDto generateInsights(String userId) {
-    long weeklyCount = aiInsightRepo.countByAppUserIdAndCreatedAtGreaterThanEqual(
-        UUID.fromString(userId), LocalDateTime.now().minusDays(7));
-    if (weeklyCount >= 2) {
-      throw new RuntimeException("Weekly AI insight limit reached (maximum 2 per week).");
+            log.info("Parsing task ended");
+        } catch (Exception e) {
+            log.error("Parsing task failed: {}", e.getMessage(), e);
+            task.setStatus(AiParsingTask.Status.FAILED);
+            task.setErrorMessage(e.getMessage());
+            aiParseTaskService.save(task);
+        }
     }
 
-    long monthlyCount = aiInsightRepo.countByAppUserIdAndCreatedAtGreaterThanEqual(
-        UUID.fromString(userId), LocalDateTime.now().minusDays(30));
-    if (monthlyCount >= 4) {
-      throw new RuntimeException("Monthly AI insight limit reached (maximum 4 per month).");
+    @Override
+    public AiInsightDto getLatestInsight(String userId) {
+        return aiInsightRepo.findFirstByAppUserIdOrderByCreatedAtDesc(UUID.fromString(userId))
+                .map(this::toDto)
+                .orElse(null);
     }
 
-    final var now = LocalDate.now();
-    final var startDate = now.withDayOfMonth(1);
-    final var endDate = now.withDayOfMonth(now.lengthOfMonth());
+    @Override
+    public AiInsightDto generateInsights(String userId) {
+        long weeklyCount = aiInsightRepo.countByAppUserIdAndCreatedAtGreaterThanEqual(
+                UUID.fromString(userId), LocalDateTime.now().minusDays(7));
+        if (weeklyCount >= 2) {
+            throw new RuntimeException("Weekly AI insight limit reached (maximum 2 per week).");
+        }
 
-    final var filterParams = new TransactionFilterParams(null, null, startDate, endDate, null, null);
-    final var transactions = transactionService.getAllTransactions(userId, filterParams, Pageable.unpaged());
+        long monthlyCount = aiInsightRepo.countByAppUserIdAndCreatedAtGreaterThanEqual(
+                UUID.fromString(userId), LocalDateTime.now().minusDays(30));
+        if (monthlyCount >= 4) {
+            throw new RuntimeException("Monthly AI insight limit reached (maximum 4 per month).");
+        }
 
-    final var periodName = now.getMonth().name() + " " + now.getYear();
+        final var now = LocalDate.now();
+        final var startDate = now.withDayOfMonth(1);
+        final var endDate = now.withDayOfMonth(now.lengthOfMonth());
 
-    if (transactions.content().isEmpty()) {
-      return new AiInsightDto(
-          periodName,
-          LocalDateTime.now(),
-          "No transactions recorded for the current period.",
-          null,
-          List.of(),
-          List.of("Start logging your daily transactions to receive AI insights.")
-      );
-    }
+        final var filterParams = new TransactionFilterParams(null, null, startDate, endDate, null, null);
+        final var transactions = transactionService.getAllTransactions(userId, filterParams, Pageable.unpaged());
 
-    final var dataSummary = transactions.content().stream()
-        .map(t -> String.format("- %s: %.2f (%s, %s, %s, %s)",
-            t.transactionDate(),
-            Math.abs(t.amount()),
-            t.type(),
-            t.category() != null ? t.category() : "Uncategorized",
-            t.description(),
-            t.paymentMode()))
-        .collect(Collectors.joining("\n"));
+        final var periodName = now.getMonth().name() + " " + now.getYear();
 
-    final var systemPrompt = """
+        if (transactions.content().isEmpty()) {
+            return new AiInsightDto(
+                    periodName,
+                    LocalDateTime.now(),
+                    "No transactions recorded for the current period.",
+                    null,
+                    List.of(),
+                    List.of("Start logging your daily transactions to receive AI insights.")
+            );
+        }
+
+        final var dataSummary = transactions.content().stream()
+                .map(t -> String.format("- %s: %.2f (%s, %s, %s, %s)",
+                        t.transactionDate(),
+                        Math.abs(t.amount()),
+                        t.type(),
+                        t.category() != null ? t.category() : "Uncategorized",
+                        t.description(),
+                        t.paymentMode()))
+                .collect(Collectors.joining("\n"));
+
+        final var systemPrompt = """
     You are a personal financial advisor. Analyze the given month's transactions and provide structured insights.
     
-    - summary: 2 concise sentences on spending pace and savings health.
-    - topSpendingCategory: the single category with highest spend (name, percentage of total expenses, and brief insight).
-    - anomalies: list of unusual transactions or rapid spend patterns.
-    - actionableTips: 2-3 specific, realistic saving recommendations.
+- summary: 2 concise sentences on spending pace and savings health.
+- topSpendingCategory: the single category with highest spend (name, percentage of total expenses, and brief insight).
+- anomalies: list of unusual transactions or rapid spend patterns.
+- actionableTips: 2-3 specific, realistic saving recommendations.
     """;
 
+        try {
+            final var insight = chatClient.prompt()
+                    .system(systemPrompt)
+                    .user("Period: " + periodName + "\nTransactions:\n" + dataSummary)
+                    .call()
+                    .entity(AiInsightDto.class);
 
-    try {
-      final var insight = chatClient.prompt()
-          .system(systemPrompt)
-          .user("Period: " + periodName + "\nTransactions:\n" + dataSummary)
-          .call()
-          .entity(AiInsightDto.class);
+            if (insight != null) {
+                final var entity = AiInsight.builder()
+                        .appUser(AppUser.ofId(userId))
+                        .period(periodName)
+                        .summary(insight.summary())
+                        .topSpendingCategory(insight.topSpendingCategory() != null ? insight.topSpendingCategory().category() : null)
+                        .topSpendingPercentage(insight.topSpendingCategory() != null && insight.topSpendingCategory().percentage() != null ? insight.topSpendingCategory().percentage().floatValue() : null)
+                        .topSpendingInsight(insight.topSpendingCategory() != null ? insight.topSpendingCategory().insight() : null)
+                        .anomalies(insight.anomalies() != null ? String.join(";", insight.anomalies()) : null)
+                        .actionableTips(insight.actionableTips() != null ? String.join(";", insight.actionableTips()) : null)
+                        .build();
 
-      if (insight != null) {
-        final var entity = AiInsight.builder()
-            .appUser(AppUser.ofId(userId))
-            .period(periodName)
-            .summary(insight.summary())
-            .topSpendingCategory(insight.topSpendingCategory() != null ? insight.topSpendingCategory().category() : null)
-            .topSpendingPercentage(insight.topSpendingCategory() != null && insight.topSpendingCategory().percentage() != null ? insight.topSpendingCategory().percentage().floatValue() : null)
-            .topSpendingInsight(insight.topSpendingCategory() != null ? insight.topSpendingCategory().insight() : null)
-            .anomalies(insight.anomalies() != null ? String.join(";", insight.anomalies()) : null)
-            .actionableTips(insight.actionableTips() != null ? String.join(";", insight.actionableTips()) : null)
-            .build();
+                aiInsightRepo.save(entity);
 
-        aiInsightRepo.save(entity);
+                return new AiInsightDto(
+                        periodName,
+                        LocalDateTime.now(),
+                        insight.summary(),
+                        insight.topSpendingCategory(),
+                        insight.anomalies() != null ? insight.anomalies() : List.of(),
+                        insight.actionableTips() != null ? insight.actionableTips() : List.of()
+                );
+            }
+        } catch (Exception e) {
+            log.error("Failed to generate AI insights for user: {}", userId, e);
+        }
 
         return new AiInsightDto(
-            periodName,
-            LocalDateTime.now(),
-            insight.summary(),
-            insight.topSpendingCategory(),
-            insight.anomalies() != null ? insight.anomalies() : List.of(),
-            insight.actionableTips() != null ? insight.actionableTips() : List.of()
+                periodName,
+                LocalDateTime.now(),
+                "Unable to generate AI insights at this time.",
+                null,
+                List.of(),
+                List.of()
         );
-      }
-    } catch (Exception e) {
-      log.error("Failed to generate AI insights for user: {}", userId, e);
     }
 
-    return new AiInsightDto(
-        periodName,
-        LocalDateTime.now(),
-        "Unable to generate AI insights at this time.",
-        null,
-        List.of(),
-        List.of()
-    );
-  }
-
-  private AiInsightDto toDto(AiInsight entity) {
-    return new AiInsightDto(
-        entity.getPeriod(),
-        entity.getCreatedAt(),
-        entity.getSummary(),
-        entity.getTopSpendingCategory() != null ? new AiInsightDto.TopCategory(
-            entity.getTopSpendingCategory(),
-            entity.getTopSpendingPercentage() != null ? entity.getTopSpendingPercentage().doubleValue() : null,
-            entity.getTopSpendingInsight()
-        ) : null,
-        entity.getAnomalies() != null && !entity.getAnomalies().isBlank()
-            ? List.of(entity.getAnomalies().split(";"))
-            : List.of(),
-        entity.getActionableTips() != null && !entity.getActionableTips().isBlank()
-            ? List.of(entity.getActionableTips().split(";"))
-            : List.of()
-    );
-  }
-
-  private Account resolveAccount(AppUser appUser, PaymentMode paymentMode) {
-    if (appUser == null || appUser.getId() == null) {
-      return null;
-    }
-    List<Account> accounts = accountService.getUserAccountList(String.valueOf(appUser.getId()));
-    if (accounts.isEmpty()) {
-      return null;
+    private AiInsightDto toDto(AiInsight entity) {
+        return new AiInsightDto(
+                entity.getPeriod(),
+                entity.getCreatedAt(),
+                entity.getSummary(),
+                entity.getTopSpendingCategory() != null ? new AiInsightDto.TopCategory(
+                        entity.getTopSpendingCategory(),
+                        entity.getTopSpendingPercentage() != null ? entity.getTopSpendingPercentage().doubleValue() : null,
+                        entity.getTopSpendingInsight()
+                ) : null,
+                entity.getAnomalies() != null && !entity.getAnomalies().isBlank()
+                        ? List.of(entity.getAnomalies().split(";"))
+                        : List.of(),
+                entity.getActionableTips() != null && !entity.getActionableTips().isBlank()
+                        ? List.of(entity.getActionableTips().split(";"))
+                        : List.of()
+        );
     }
 
-    if (paymentMode != null && "CASH".equalsIgnoreCase(paymentMode.getName())) {
-      var cashAcc = accounts.stream().filter(a -> a.getAccountType() == Account.AccountType.CASH).findFirst();
-      if (cashAcc.isPresent()) {
-        return cashAcc.get();
-      }
+    private Account resolveAccount(AppUser appUser, PaymentMode paymentMode) {
+        if (appUser == null || appUser.getId() == null) {
+            return null;
+        }
+        List<Account> accounts = accountService.getUserAccountList(String.valueOf(appUser.getId()));
+        if (accounts.isEmpty()) {
+            return null;
+        }
+
+        if (paymentMode != null && "CASH".equalsIgnoreCase(paymentMode.getName())) {
+            var cashAcc = accounts.stream().filter(a -> a.getAccountType() == Account.AccountType.CASH).findFirst();
+            if (cashAcc.isPresent()) {
+                return cashAcc.get();
+            }
+        }
+
+        return accounts.stream()
+                .filter(a -> a.getAccountType() == Account.AccountType.SAVINGS)
+                .findFirst()
+                .orElse(accounts.get(0));
     }
 
-    return accounts.stream()
-        .filter(a -> a.getAccountType() == Account.AccountType.SAVINGS)
-        .findFirst()
-        .orElse(accounts.get(0));
-  }
+    private PaymentMode resolvePaymentMode(AppUser appUser, String extractedPaymentMode) {
+        // Payment Mode from parsed task
+        if (extractedPaymentMode != null && !extractedPaymentMode.isBlank()) {
+            var found = paymentModeRepo.findByNameIgnoreCase(extractedPaymentMode.trim());
+            if (found.isPresent()) {
+                return found.get();
+            }
+        }
 
-  private PaymentMode resolvePaymentMode(AppUser appUser, String extractedPaymentMode) {
-    // Payment Mode from parsed task
-    if (extractedPaymentMode != null && !extractedPaymentMode.isBlank()) {
-      var found = paymentModeRepo.findByNameIgnoreCase(extractedPaymentMode.trim());
-      if (found.isPresent()) {
-        return found.get();
-      }
+        if (appUser != null && appUser.getId() != null) {
+            var userConfig = appUserConfigRepo.findByUserId(appUser.getId());
+            if (userConfig.isPresent() && userConfig.get().getPaymentMode() != null) {
+                return userConfig.get().getPaymentMode();
+            }
+        }
+
+        return paymentModeRepo.findByNameIgnoreCase("UPI")
+                .or(() -> paymentModeRepo.findByNameIgnoreCase("CASH"))
+                .or(() -> paymentModeRepo.findAll().stream().findFirst())
+                .orElse(null);
     }
 
-    //
-    if (appUser != null && appUser.getId() != null) {
-      var userConfig = appUserConfigRepo.findByUserId(appUser.getId());
-      if (userConfig.isPresent() && userConfig.get().getPaymentMode() != null) {
-        return userConfig.get().getPaymentMode();
-      }
-    }
+    private SystemCategory resolveCategory(String extractedCategory) {
+        if (extractedCategory != null && !extractedCategory.isBlank()) {
+            var found = sysCategoryRepo.findFirstByNameContainingIgnoreCase(extractedCategory.trim());
+            if (found.isPresent()) {
+                return found.get();
+            }
+        }
 
-    return paymentModeRepo.findByNameIgnoreCase("UPI")
-        .or(() -> paymentModeRepo.findByNameIgnoreCase("CASH"))
-        .or(() -> paymentModeRepo.findAll().stream().findFirst())
-        .orElse(null);
-  }
-
-  private SystemCategory resolveCategory(String extractedCategory) {
-    if (extractedCategory != null && !extractedCategory.isBlank()) {
-      return sysCategoryRepo.findFirstByNameContainingIgnoreCase(extractedCategory.trim())
-          .orElse(null);
+        return sysCategoryRepo.findFirstByNameContainingIgnoreCase("Miscellaneous")
+                .or(() -> sysCategoryRepo.findAll().stream().findFirst())
+                .orElse(null);
     }
-    return null;
-  }
 }

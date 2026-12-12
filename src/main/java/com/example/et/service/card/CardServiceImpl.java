@@ -80,4 +80,9 @@ public class CardServiceImpl implements CardService {
         .orElseThrow(() -> new RuntimeException("Card not found."));
   }
 
+    @Override
+    public void deleteCard(String userId, UUID cardId) {
+        final var card = getUserCard(userId, cardId);
+        cardRepo.delete(card);
+    }
 }

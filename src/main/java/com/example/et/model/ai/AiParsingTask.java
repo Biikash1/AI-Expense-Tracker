@@ -21,8 +21,13 @@ public class AiParsingTask extends BaseAudit {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @Column(columnDefinition = "TEXT")
     private String rawInput;
+
+    @Column(columnDefinition = "TEXT")
     private String content;
+
+    @Column(columnDefinition = "TEXT")
     private String errorMessage;
 
     private UUID correlationId;
